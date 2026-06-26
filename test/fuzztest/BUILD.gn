@@ -15,6 +15,11 @@ group("fuzztest") {
   testonly = true
 
   deps = [
+    "dinputcheckparam_fuzzer:fuzztest",
+    "dinputcontext_fuzzer:fuzztest",
+    "dinputsinkstate_fuzzer:fuzztest",
+    "dinpututilstool_fuzzer:fuzztest",
+    "dinputwhitelistutil_fuzzer:fuzztest",
     "dinputconfigdh_fuzzer:fuzztest",
     "dinputinitsink_fuzzer:fuzztest",
     "dinputinitsource_fuzzer:fuzztest",
