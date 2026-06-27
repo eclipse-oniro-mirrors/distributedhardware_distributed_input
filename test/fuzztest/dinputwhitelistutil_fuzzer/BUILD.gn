@@ -44,18 +44,12 @@ ohos_fuzztest("DinputWhiteListUtilFuzzTest") {
     "dinputwhitelistutil_fuzzer.cpp",
   ]
 
-  deps = [ "${utils_path}:libdinput_utils" ]
-
   external_deps = [
     "c_utils:utils",
     "config_policy:configpolicy_util",
     "distributed_hardware_fwk:distributedhardwareutils",
-    "distributed_hardware_fwk:libdhfwk_sdk",
-    "dsoftbus:softbus_client",
     "hilog:libhilog",
-    "ipc:ipc_core",
     "json:nlohmann_json_static",
-    "samgr:samgr_proxy",
   ]
 
   defines = [

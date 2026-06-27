@@ -24,17 +24,29 @@
 #include <fuzzer/FuzzedDataProvider.h>
 
 #include "constants_dinput.h"
+#include "dinput_utils_tool.h"
 #include "white_list_util.h"
 
 namespace OHOS {
 namespace DistributedHardware {
 namespace DistributedInput {
+DevInfo GetLocalDeviceInfo()
+{
+    return DevInfo { "", "", 0 };
+}
+
+std::string GetAnonyString(const std::string &value)
+{
+    return value;
+}
+
 namespace {
 constexpr int32_t MAX_KEY_CODES = 2;
 constexpr int32_t MAX_COMB_KEYS = 3;
 constexpr int32_t MAX_WHITE_LIST_ITEMS = 2;
 constexpr int32_t MAX_PRESSED_KEYS = 6;
 const std::string STABLE_DEVICE_ID = "white_list_device_for_fuzz";
+const std::string ALT_DEVICE_ID = "white_list_alt_device_for_fuzz";
 
 TYPE_WHITE_LIST_VEC BuildStableWhiteListVec()
 {
@@ -71,6 +83,17 @@ TYPE_WHITE_LIST_VEC BuildWhiteListVec(FuzzedDataProvider &fdp)
     }
     return vecWhiteList;
 }
+
+std::string PickDeviceId(FuzzedDataProvider &fdp)
+{
+    return fdp.ConsumeBool() ? STABLE_DEVICE_ID : ALT_DEVICE_ID;
+}
+
+void ResetWhiteListState()
+{
+    WhiteListUtil::GetInstance().ClearWhiteList();
+    WhiteListUtil::GetInstance().combKeysHashMap_.clear();
+}
 }
 
 void SyncAndGetWhiteListFuzzTest(FuzzedDataProvider &fdp)
@@ -81,7 +104,7 @@ void SyncAndGetWhiteListFuzzTest(FuzzedDataProvider &fdp)
     TYPE_WHITE_LIST_VEC stableOutVec;
     WhiteListUtil::GetInstance().GetWhiteList(STABLE_DEVICE_ID, stableOutVec);
 
-    std::string deviceId = fdp.ConsumeRandomLengthString();
+    std::string deviceId = PickDeviceId(fdp);
     TYPE_WHITE_LIST_VEC vecWhiteList = BuildWhiteListVec(fdp);
     WhiteListUtil::GetInstance().SyncWhiteList(deviceId, vecWhiteList);
 
@@ -106,7 +129,7 @@ void IsNeedFilterOutFuzzTest(FuzzedDataProvider &fdp)
     WhiteListUtil::GetInstance().IsNeedFilterOut(STABLE_DEVICE_ID, unmatchedEvent);
     WhiteListUtil::GetInstance().IsNeedFilterOut("unknown_device_for_fuzz", matchedEvent);
 
-    std::string deviceId = fdp.ConsumeRandomLengthString();
+    std::string deviceId = PickDeviceId(fdp);
     BusinessEvent event;
     int32_t pressedCount = fdp.ConsumeIntegralInRange<int32_t>(0, MAX_PRESSED_KEYS);
     for (int32_t i = 0; i < pressedCount; i++) {
@@ -119,9 +142,9 @@ void IsNeedFilterOutFuzzTest(FuzzedDataProvider &fdp)
 
 void ClearWhiteListFuzzTest(FuzzedDataProvider &fdp)
 {
-    std::string deviceId = fdp.ConsumeRandomLengthString();
+    std::string deviceId = PickDeviceId(fdp);
     WhiteListUtil::GetInstance().ClearWhiteList(deviceId);
-    WhiteListUtil::GetInstance().ClearWhiteList();
+    ResetWhiteListState();
 }
 
 void LineParseFuzzTest(FuzzedDataProvider &fdp)
@@ -216,11 +239,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         return 0;
     }
     FuzzedDataProvider fdp(data, size);
+    OHOS::DistributedHardware::DistributedInput::ResetWhiteListState();
     OHOS::DistributedHardware::DistributedInput::SyncAndGetWhiteListFuzzTest(fdp);
     OHOS::DistributedHardware::DistributedInput::IsNeedFilterOutFuzzTest(fdp);
     OHOS::DistributedHardware::DistributedInput::LineParseFuzzTest(fdp);
     OHOS::DistributedHardware::DistributedInput::BusinessEventHashFuzzTest(fdp);
     OHOS::DistributedHardware::DistributedInput::CombKeysHashFuzzTest(fdp);
     OHOS::DistributedHardware::DistributedInput::ClearWhiteListFuzzTest(fdp);
+    OHOS::DistributedHardware::DistributedInput::ResetWhiteListState();
     return 0;
 }
