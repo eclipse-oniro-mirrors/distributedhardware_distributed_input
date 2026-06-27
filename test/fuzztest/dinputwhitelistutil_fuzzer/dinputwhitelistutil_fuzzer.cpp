@@ -47,19 +47,30 @@ constexpr int32_t MAX_WHITE_LIST_ITEMS = 2;
 constexpr int32_t MAX_PRESSED_KEYS = 6;
 const std::string STABLE_DEVICE_ID = "white_list_device_for_fuzz";
 const std::string ALT_DEVICE_ID = "white_list_alt_device_for_fuzz";
+constexpr int32_t FIRST_PRESSED_KEY = 1;
+constexpr int32_t SECOND_PRESSED_KEY = 2;
+constexpr int32_t MATCHED_KEY_CODE = 3;
+constexpr int32_t MATCHED_KEY_ACTION = 1;
+constexpr int32_t SECOND_WHITE_LIST_PRESSED_KEY = 4;
+constexpr int32_t SECOND_WHITE_LIST_KEY_CODE = 5;
+constexpr int32_t SECOND_WHITE_LIST_KEY_ACTION = 0;
+constexpr int32_t UNMATCHED_PRESSED_KEY = 9;
+constexpr int32_t UNMATCHED_KEY_CODE = 8;
+constexpr int32_t UNMATCHED_KEY_ACTION = 7;
+constexpr size_t OVER_LENGTH_LINE_SIZE = 101;
 
 TYPE_WHITE_LIST_VEC BuildStableWhiteListVec()
 {
     return TYPE_WHITE_LIST_VEC {
         TYPE_COMBINATION_KEY_VEC {
-            TYPE_KEY_CODE_VEC { 1, 2 },
-            TYPE_KEY_CODE_VEC { 3 },
-            TYPE_KEY_CODE_VEC { 1 },
+            TYPE_KEY_CODE_VEC { FIRST_PRESSED_KEY, SECOND_PRESSED_KEY },
+            TYPE_KEY_CODE_VEC { MATCHED_KEY_CODE },
+            TYPE_KEY_CODE_VEC { MATCHED_KEY_ACTION },
         },
         TYPE_COMBINATION_KEY_VEC {
-            TYPE_KEY_CODE_VEC { 4 },
-            TYPE_KEY_CODE_VEC { 5 },
-            TYPE_KEY_CODE_VEC { 0 },
+            TYPE_KEY_CODE_VEC { SECOND_WHITE_LIST_PRESSED_KEY },
+            TYPE_KEY_CODE_VEC { SECOND_WHITE_LIST_KEY_CODE },
+            TYPE_KEY_CODE_VEC { SECOND_WHITE_LIST_KEY_ACTION },
         },
     };
 }
@@ -117,15 +128,15 @@ void IsNeedFilterOutFuzzTest(FuzzedDataProvider &fdp)
     WhiteListUtil::GetInstance().SyncWhiteList(STABLE_DEVICE_ID, BuildStableWhiteListVec());
 
     BusinessEvent matchedEvent;
-    matchedEvent.pressedKeys = { 1 };
-    matchedEvent.keyCode = 3;
-    matchedEvent.keyAction = 1;
+    matchedEvent.pressedKeys = { FIRST_PRESSED_KEY };
+    matchedEvent.keyCode = MATCHED_KEY_CODE;
+    matchedEvent.keyAction = MATCHED_KEY_ACTION;
     WhiteListUtil::GetInstance().IsNeedFilterOut(STABLE_DEVICE_ID, matchedEvent);
 
     BusinessEvent unmatchedEvent;
-    unmatchedEvent.pressedKeys = { 9 };
-    unmatchedEvent.keyCode = 8;
-    unmatchedEvent.keyAction = 7;
+    unmatchedEvent.pressedKeys = { UNMATCHED_PRESSED_KEY };
+    unmatchedEvent.keyCode = UNMATCHED_KEY_CODE;
+    unmatchedEvent.keyAction = UNMATCHED_KEY_ACTION;
     WhiteListUtil::GetInstance().IsNeedFilterOut(STABLE_DEVICE_ID, unmatchedEvent);
     WhiteListUtil::GetInstance().IsNeedFilterOut("unknown_device_for_fuzz", matchedEvent);
 
@@ -153,7 +164,7 @@ void LineParseFuzzTest(FuzzedDataProvider &fdp)
         "1|2,3,1",
         "1234",
         "",
-        std::string(101, '1'),
+        std::string(OVER_LENGTH_LINE_SIZE, '1'),
         "1,2,3,4,5,6",
         "1|2|3|4|5|6|7|8|9|10|11|12|13",
         "abc",
@@ -187,9 +198,9 @@ void LineParseFuzzTest(FuzzedDataProvider &fdp)
 void BusinessEventHashFuzzTest(FuzzedDataProvider &fdp)
 {
     BusinessEvent stableEvent;
-    stableEvent.pressedKeys = { 1, 2 };
-    stableEvent.keyCode = 3;
-    stableEvent.keyAction = 1;
+    stableEvent.pressedKeys = { FIRST_PRESSED_KEY, SECOND_PRESSED_KEY };
+    stableEvent.keyCode = MATCHED_KEY_CODE;
+    stableEvent.keyAction = MATCHED_KEY_ACTION;
     WhiteListUtil::GetInstance().GetBusinessEventHash(stableEvent);
 
     BusinessEvent event;
@@ -206,13 +217,13 @@ void CombKeysHashFuzzTest(FuzzedDataProvider &fdp)
 {
     std::unordered_set<std::string> stableTargetSet;
     TYPE_COMBINATION_KEY_VEC stableCombKeys = {
-        TYPE_KEY_CODE_VEC { 1, 2 },
-        TYPE_KEY_CODE_VEC { 3 },
-        TYPE_KEY_CODE_VEC { 1 },
+        TYPE_KEY_CODE_VEC { FIRST_PRESSED_KEY, SECOND_PRESSED_KEY },
+        TYPE_KEY_CODE_VEC { MATCHED_KEY_CODE },
+        TYPE_KEY_CODE_VEC { MATCHED_KEY_ACTION },
     };
     WhiteListUtil::GetInstance().GetCombKeysHash(stableCombKeys, stableTargetSet);
 
-    TYPE_COMBINATION_KEY_VEC invalidCombKeys = { TYPE_KEY_CODE_VEC { 1 } };
+    TYPE_COMBINATION_KEY_VEC invalidCombKeys = { TYPE_KEY_CODE_VEC { FIRST_PRESSED_KEY } };
     WhiteListUtil::GetInstance().GetCombKeysHash(invalidCombKeys, stableTargetSet);
 
     TYPE_COMBINATION_KEY_VEC combKeys;

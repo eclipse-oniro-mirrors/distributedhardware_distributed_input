@@ -86,33 +86,35 @@ std::string BuildLongString(size_t len)
 {
     return std::string(len, 'a');
 }
+
+sptr<IRemoteBroker> BuildPrepareCallback()
+{
+    return sptr<IRemoteBroker>(new (std::nothrow) FuzzPrepareCallbackStub());
 }
 
-void CheckParamFuzzTest(FuzzedDataProvider &fdp)
+void CheckSingleDeviceParamCases(const sptr<IRemoteBroker> &validCallback,
+    const sptr<IRemoteBroker> &nullCallback, const std::string &longDevId)
 {
-    sptr<IRemoteBroker> validCallback = sptr<IRemoteBroker>(new (std::nothrow) FuzzPrepareCallbackStub());
-    sptr<IRemoteBroker> nullCallback = nullptr;
-    std::string longDevId = BuildLongString(DEV_ID_LENGTH_MAX + 1);
-    std::string longDhId = BuildLongString(DH_ID_LENGTH_MAX + 1);
-    std::vector<std::string> validDhIds = { VALID_DH_ID, "valid_dh_id_two" };
-    std::vector<std::string> emptyDhIds;
-    std::vector<std::string> invalidDhIds = { longDhId };
-    uint32_t validInputType = static_cast<uint32_t>(DInputDeviceType::MOUSE);
-    uint32_t allInputType = static_cast<uint32_t>(DInputDeviceType::ALL);
-    uint32_t noneInputType = static_cast<uint32_t>(DInputDeviceType::NONE);
-    uint32_t overflowInputType = static_cast<uint32_t>(DInputDeviceType::ALL) + 1;
-
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, validCallback);
     DInputCheckParam::GetInstance().CheckParam("", validCallback);
     DInputCheckParam::GetInstance().CheckParam(longDevId, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, nullCallback);
+}
 
+void CheckInputTypeParamCases(const sptr<IRemoteBroker> &validCallback,
+    const sptr<IRemoteBroker> &nullCallback, uint32_t validInputType, uint32_t allInputType,
+    uint32_t noneInputType, uint32_t overflowInputType)
+{
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, validInputType, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, allInputType, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, noneInputType, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, overflowInputType, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, validInputType, nullCallback);
+}
 
+void CheckDevicePairParamCases(const sptr<IRemoteBroker> &validCallback,
+    const sptr<IRemoteBroker> &nullCallback, uint32_t validInputType, uint32_t noneInputType)
+{
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, validInputType, validCallback);
     DInputCheckParam::GetInstance().CheckParam("", VALID_DEV_ID, validInputType, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, "", validInputType, validCallback);
@@ -123,7 +125,12 @@ void CheckParamFuzzTest(FuzzedDataProvider &fdp)
     DInputCheckParam::GetInstance().CheckParam("", VALID_DEV_ID, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, "", validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, nullCallback);
+}
 
+void CheckDhIdVectorParamCases(const sptr<IRemoteBroker> &validCallback,
+    const sptr<IRemoteBroker> &nullCallback, const std::vector<std::string> &validDhIds,
+    const std::vector<std::string> &emptyDhIds, const std::vector<std::string> &invalidDhIds)
+{
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, validDhIds, validCallback);
     DInputCheckParam::GetInstance().CheckParam("", validDhIds, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, emptyDhIds, validCallback);
@@ -136,7 +143,10 @@ void CheckParamFuzzTest(FuzzedDataProvider &fdp)
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, emptyDhIds, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, invalidDhIds, validCallback);
     DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, validDhIds, nullCallback);
+}
 
+void CheckRandomParamCases(FuzzedDataProvider &fdp)
+{
     std::string deviceId = fdp.ConsumeRandomLengthString();
     std::string srcId = fdp.ConsumeRandomLengthString();
     std::string sinkId = fdp.ConsumeRandomLengthString();
@@ -145,7 +155,7 @@ void CheckParamFuzzTest(FuzzedDataProvider &fdp)
 
     sptr<IRemoteBroker> callback = nullptr;
     if (!useNullCallback) {
-        callback = sptr<IRemoteBroker>(new (std::nothrow) FuzzPrepareCallbackStub());
+        callback = BuildPrepareCallback();
     }
     std::vector<std::string> dhIds = BuildDhIds(fdp);
 
@@ -155,6 +165,29 @@ void CheckParamFuzzTest(FuzzedDataProvider &fdp)
     DInputCheckParam::GetInstance().CheckParam(srcId, sinkId, callback);
     DInputCheckParam::GetInstance().CheckParam(sinkId, dhIds, callback);
     DInputCheckParam::GetInstance().CheckParam(srcId, sinkId, dhIds, callback);
+}
+}
+
+void CheckParamFuzzTest(FuzzedDataProvider &fdp)
+{
+    sptr<IRemoteBroker> validCallback = BuildPrepareCallback();
+    sptr<IRemoteBroker> nullCallback = nullptr;
+    std::string longDevId = BuildLongString(DEV_ID_LENGTH_MAX + 1);
+    std::string longDhId = BuildLongString(DH_ID_LENGTH_MAX + 1);
+    std::vector<std::string> validDhIds = { VALID_DH_ID, "valid_dh_id_two" };
+    std::vector<std::string> emptyDhIds;
+    std::vector<std::string> invalidDhIds = { longDhId };
+    uint32_t validInputType = static_cast<uint32_t>(DInputDeviceType::MOUSE);
+    uint32_t allInputType = static_cast<uint32_t>(DInputDeviceType::ALL);
+    uint32_t noneInputType = static_cast<uint32_t>(DInputDeviceType::NONE);
+    uint32_t overflowInputType = static_cast<uint32_t>(DInputDeviceType::ALL) + 1;
+
+    CheckSingleDeviceParamCases(validCallback, nullCallback, longDevId);
+    CheckInputTypeParamCases(validCallback, nullCallback, validInputType, allInputType, noneInputType,
+        overflowInputType);
+    CheckDevicePairParamCases(validCallback, nullCallback, validInputType, noneInputType);
+    CheckDhIdVectorParamCases(validCallback, nullCallback, validDhIds, emptyDhIds, invalidDhIds);
+    CheckRandomParamCases(fdp);
 }
 
 void CheckRegisterParamFuzzTest(FuzzedDataProvider &fdp)
