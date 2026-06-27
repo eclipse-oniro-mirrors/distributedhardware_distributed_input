@@ -18,11 +18,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <string>
 #include <vector>
 
 #include <fuzzer/FuzzedDataProvider.h>
 
+#include "constants_dinput.h"
 #include "input_check_param.h"
 #include "prepare_d_input_call_back_stub.h"
 
@@ -31,6 +33,9 @@ namespace DistributedHardware {
 namespace DistributedInput {
 namespace {
 constexpr int32_t MAX_DH_IDS = 5;
+const std::string VALID_DEV_ID = "valid_device_id";
+const std::string VALID_DH_ID = "valid_dh_id";
+const std::string VALID_PARAMETERS = "{\"device\":\"keyboard\"}";
 
 class FuzzPrepareCallbackStub final : public PrepareDInputCallbackStub {
 public:
@@ -76,10 +81,62 @@ std::vector<std::string> BuildDhIds(FuzzedDataProvider &fdp)
     }
     return dhIds;
 }
+
+std::string BuildLongString(size_t len)
+{
+    return std::string(len, 'a');
+}
 }
 
 void CheckParamFuzzTest(FuzzedDataProvider &fdp)
 {
+    sptr<IRemoteBroker> validCallback = sptr<IRemoteBroker>(new (std::nothrow) FuzzPrepareCallbackStub());
+    sptr<IRemoteBroker> nullCallback = nullptr;
+    std::string longDevId = BuildLongString(DEV_ID_LENGTH_MAX + 1);
+    std::string longDhId = BuildLongString(DH_ID_LENGTH_MAX + 1);
+    std::vector<std::string> validDhIds = { VALID_DH_ID, "valid_dh_id_two" };
+    std::vector<std::string> emptyDhIds;
+    std::vector<std::string> invalidDhIds = { longDhId };
+    uint32_t validInputType = static_cast<uint32_t>(DInputDeviceType::MOUSE);
+    uint32_t allInputType = static_cast<uint32_t>(DInputDeviceType::ALL);
+    uint32_t noneInputType = static_cast<uint32_t>(DInputDeviceType::NONE);
+    uint32_t overflowInputType = static_cast<uint32_t>(DInputDeviceType::ALL) + 1;
+
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, validCallback);
+    DInputCheckParam::GetInstance().CheckParam("", validCallback);
+    DInputCheckParam::GetInstance().CheckParam(longDevId, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, nullCallback);
+
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, validInputType, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, allInputType, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, noneInputType, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, overflowInputType, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, validInputType, nullCallback);
+
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, validInputType, validCallback);
+    DInputCheckParam::GetInstance().CheckParam("", VALID_DEV_ID, validInputType, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, "", validInputType, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, noneInputType, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, validInputType, nullCallback);
+
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, validCallback);
+    DInputCheckParam::GetInstance().CheckParam("", VALID_DEV_ID, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, "", validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, nullCallback);
+
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, validDhIds, validCallback);
+    DInputCheckParam::GetInstance().CheckParam("", validDhIds, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, emptyDhIds, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, invalidDhIds, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, validDhIds, nullCallback);
+
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, validDhIds, validCallback);
+    DInputCheckParam::GetInstance().CheckParam("", VALID_DEV_ID, validDhIds, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, "", validDhIds, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, emptyDhIds, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, invalidDhIds, validCallback);
+    DInputCheckParam::GetInstance().CheckParam(VALID_DEV_ID, VALID_DEV_ID, validDhIds, nullCallback);
+
     std::string deviceId = fdp.ConsumeRandomLengthString();
     std::string srcId = fdp.ConsumeRandomLengthString();
     std::string sinkId = fdp.ConsumeRandomLengthString();
@@ -102,6 +159,19 @@ void CheckParamFuzzTest(FuzzedDataProvider &fdp)
 
 void CheckRegisterParamFuzzTest(FuzzedDataProvider &fdp)
 {
+    std::shared_ptr<RegisterCallback> validCallback = std::make_shared<FuzzRegisterCallback>();
+    std::shared_ptr<RegisterCallback> nullCallback = nullptr;
+    std::string longDevId = BuildLongString(DEV_ID_LENGTH_MAX + 1);
+    std::string longDhId = BuildLongString(DH_ID_LENGTH_MAX + 1);
+
+    DInputCheckParam::GetInstance().CheckRegisterParam(VALID_DEV_ID, VALID_DH_ID, VALID_PARAMETERS, validCallback);
+    DInputCheckParam::GetInstance().CheckRegisterParam("", VALID_DH_ID, VALID_PARAMETERS, validCallback);
+    DInputCheckParam::GetInstance().CheckRegisterParam(longDevId, VALID_DH_ID, VALID_PARAMETERS, validCallback);
+    DInputCheckParam::GetInstance().CheckRegisterParam(VALID_DEV_ID, "", VALID_PARAMETERS, validCallback);
+    DInputCheckParam::GetInstance().CheckRegisterParam(VALID_DEV_ID, longDhId, VALID_PARAMETERS, validCallback);
+    DInputCheckParam::GetInstance().CheckRegisterParam(VALID_DEV_ID, VALID_DH_ID, "", validCallback);
+    DInputCheckParam::GetInstance().CheckRegisterParam(VALID_DEV_ID, VALID_DH_ID, VALID_PARAMETERS, nullCallback);
+
     std::string devId = fdp.ConsumeRandomLengthString();
     std::string dhId = fdp.ConsumeRandomLengthString();
     std::string parameters = fdp.ConsumeRandomLengthString();
@@ -116,6 +186,18 @@ void CheckRegisterParamFuzzTest(FuzzedDataProvider &fdp)
 
 void CheckUnregisterParamFuzzTest(FuzzedDataProvider &fdp)
 {
+    std::shared_ptr<UnregisterCallback> validCallback = std::make_shared<FuzzUnregisterCallback>();
+    std::shared_ptr<UnregisterCallback> nullCallback = nullptr;
+    std::string longDevId = BuildLongString(DEV_ID_LENGTH_MAX + 1);
+    std::string longDhId = BuildLongString(DH_ID_LENGTH_MAX + 1);
+
+    DInputCheckParam::GetInstance().CheckUnregisterParam(VALID_DEV_ID, VALID_DH_ID, validCallback);
+    DInputCheckParam::GetInstance().CheckUnregisterParam("", VALID_DH_ID, validCallback);
+    DInputCheckParam::GetInstance().CheckUnregisterParam(longDevId, VALID_DH_ID, validCallback);
+    DInputCheckParam::GetInstance().CheckUnregisterParam(VALID_DEV_ID, "", validCallback);
+    DInputCheckParam::GetInstance().CheckUnregisterParam(VALID_DEV_ID, longDhId, validCallback);
+    DInputCheckParam::GetInstance().CheckUnregisterParam(VALID_DEV_ID, VALID_DH_ID, nullCallback);
+
     std::string devId = fdp.ConsumeRandomLengthString();
     std::string dhId = fdp.ConsumeRandomLengthString();
     bool useNullCallback = fdp.ConsumeBool();

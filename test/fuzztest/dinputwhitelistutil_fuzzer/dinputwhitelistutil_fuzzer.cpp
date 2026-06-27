@@ -30,10 +30,27 @@ namespace OHOS {
 namespace DistributedHardware {
 namespace DistributedInput {
 namespace {
-constexpr int32_t MAX_KEY_CODES = 8;
-constexpr int32_t MAX_COMB_KEYS = 6;
-constexpr int32_t MAX_WHITE_LIST_ITEMS = 4;
+constexpr int32_t MAX_KEY_CODES = 2;
+constexpr int32_t MAX_COMB_KEYS = 3;
+constexpr int32_t MAX_WHITE_LIST_ITEMS = 2;
 constexpr int32_t MAX_PRESSED_KEYS = 6;
+const std::string STABLE_DEVICE_ID = "white_list_device_for_fuzz";
+
+TYPE_WHITE_LIST_VEC BuildStableWhiteListVec()
+{
+    return TYPE_WHITE_LIST_VEC {
+        TYPE_COMBINATION_KEY_VEC {
+            TYPE_KEY_CODE_VEC { 1, 2 },
+            TYPE_KEY_CODE_VEC { 3 },
+            TYPE_KEY_CODE_VEC { 1 },
+        },
+        TYPE_COMBINATION_KEY_VEC {
+            TYPE_KEY_CODE_VEC { 4 },
+            TYPE_KEY_CODE_VEC { 5 },
+            TYPE_KEY_CODE_VEC { 0 },
+        },
+    };
+}
 
 TYPE_WHITE_LIST_VEC BuildWhiteListVec(FuzzedDataProvider &fdp)
 {
@@ -58,6 +75,12 @@ TYPE_WHITE_LIST_VEC BuildWhiteListVec(FuzzedDataProvider &fdp)
 
 void SyncAndGetWhiteListFuzzTest(FuzzedDataProvider &fdp)
 {
+    TYPE_WHITE_LIST_VEC stableWhiteList = BuildStableWhiteListVec();
+    WhiteListUtil::GetInstance().SyncWhiteList(STABLE_DEVICE_ID, stableWhiteList);
+
+    TYPE_WHITE_LIST_VEC stableOutVec;
+    WhiteListUtil::GetInstance().GetWhiteList(STABLE_DEVICE_ID, stableOutVec);
+
     std::string deviceId = fdp.ConsumeRandomLengthString();
     TYPE_WHITE_LIST_VEC vecWhiteList = BuildWhiteListVec(fdp);
     WhiteListUtil::GetInstance().SyncWhiteList(deviceId, vecWhiteList);
@@ -68,6 +91,21 @@ void SyncAndGetWhiteListFuzzTest(FuzzedDataProvider &fdp)
 
 void IsNeedFilterOutFuzzTest(FuzzedDataProvider &fdp)
 {
+    WhiteListUtil::GetInstance().SyncWhiteList(STABLE_DEVICE_ID, BuildStableWhiteListVec());
+
+    BusinessEvent matchedEvent;
+    matchedEvent.pressedKeys = { 1 };
+    matchedEvent.keyCode = 3;
+    matchedEvent.keyAction = 1;
+    WhiteListUtil::GetInstance().IsNeedFilterOut(STABLE_DEVICE_ID, matchedEvent);
+
+    BusinessEvent unmatchedEvent;
+    unmatchedEvent.pressedKeys = { 9 };
+    unmatchedEvent.keyCode = 8;
+    unmatchedEvent.keyAction = 7;
+    WhiteListUtil::GetInstance().IsNeedFilterOut(STABLE_DEVICE_ID, unmatchedEvent);
+    WhiteListUtil::GetInstance().IsNeedFilterOut("unknown_device_for_fuzz", matchedEvent);
+
     std::string deviceId = fdp.ConsumeRandomLengthString();
     BusinessEvent event;
     int32_t pressedCount = fdp.ConsumeIntegralInRange<int32_t>(0, MAX_PRESSED_KEYS);
@@ -88,6 +126,26 @@ void ClearWhiteListFuzzTest(FuzzedDataProvider &fdp)
 
 void LineParseFuzzTest(FuzzedDataProvider &fdp)
 {
+    std::vector<std::string> stableLines = {
+        "1|2,3,1",
+        "1234",
+        "",
+        std::string(101, '1'),
+        "1,2,3,4,5,6",
+        "1|2|3|4|5|6|7|8|9|10|11|12|13",
+        "abc",
+    };
+    for (auto stableLine : stableLines) {
+        WhiteListUtil::GetInstance().IsValidLine(stableLine);
+        WhiteListUtil::GetInstance().CheckIsNumber(stableLine);
+        TYPE_KEY_CODE_VEC vecKeyCode;
+        TYPE_COMBINATION_KEY_VEC vecCombinationKey;
+        WhiteListUtil::GetInstance().SplitCombinationKey(stableLine, vecKeyCode, vecCombinationKey);
+        if (WhiteListUtil::GetInstance().CheckIsNumber(stableLine)) {
+            vecKeyCode.push_back(std::stoi(stableLine));
+        }
+    }
+
     std::string line = fdp.ConsumeRandomLengthString();
     WhiteListUtil::GetInstance().IsValidLine(line);
     WhiteListUtil::GetInstance().CheckIsNumber(line);
@@ -105,6 +163,12 @@ void LineParseFuzzTest(FuzzedDataProvider &fdp)
 
 void BusinessEventHashFuzzTest(FuzzedDataProvider &fdp)
 {
+    BusinessEvent stableEvent;
+    stableEvent.pressedKeys = { 1, 2 };
+    stableEvent.keyCode = 3;
+    stableEvent.keyAction = 1;
+    WhiteListUtil::GetInstance().GetBusinessEventHash(stableEvent);
+
     BusinessEvent event;
     int32_t pressedCount = fdp.ConsumeIntegralInRange<int32_t>(0, MAX_PRESSED_KEYS);
     for (int32_t i = 0; i < pressedCount; i++) {
@@ -117,6 +181,17 @@ void BusinessEventHashFuzzTest(FuzzedDataProvider &fdp)
 
 void CombKeysHashFuzzTest(FuzzedDataProvider &fdp)
 {
+    std::unordered_set<std::string> stableTargetSet;
+    TYPE_COMBINATION_KEY_VEC stableCombKeys = {
+        TYPE_KEY_CODE_VEC { 1, 2 },
+        TYPE_KEY_CODE_VEC { 3 },
+        TYPE_KEY_CODE_VEC { 1 },
+    };
+    WhiteListUtil::GetInstance().GetCombKeysHash(stableCombKeys, stableTargetSet);
+
+    TYPE_COMBINATION_KEY_VEC invalidCombKeys = { TYPE_KEY_CODE_VEC { 1 } };
+    WhiteListUtil::GetInstance().GetCombKeysHash(invalidCombKeys, stableTargetSet);
+
     TYPE_COMBINATION_KEY_VEC combKeys;
     int32_t combCount = fdp.ConsumeIntegralInRange<int32_t>(0, MAX_COMB_KEYS);
     for (int32_t j = 0; j < combCount; j++) {

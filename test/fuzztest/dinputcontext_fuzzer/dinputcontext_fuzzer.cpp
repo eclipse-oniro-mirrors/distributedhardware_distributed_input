@@ -28,6 +28,9 @@ namespace OHOS {
 namespace DistributedHardware {
 namespace DistributedInput {
 namespace {
+const std::string STABLE_DEVICE_ID = "stable_device_for_fuzz";
+const std::string STABLE_UUID = "stable_uuid_for_fuzz";
+
 SinkScreenInfo BuildSinkScreenInfo(FuzzedDataProvider &fdp)
 {
     SinkScreenInfo sinkScreenInfo;
@@ -59,10 +62,48 @@ SrcScreenInfo BuildSrcScreenInfo(FuzzedDataProvider &fdp)
     srcScreenInfo.sourcePhyHeight = fdp.ConsumeIntegral<uint32_t>();
     return srcScreenInfo;
 }
+
+SinkScreenInfo BuildValidSinkScreenInfo()
+{
+    SinkScreenInfo sinkScreenInfo;
+    sinkScreenInfo.sinkShowWidth = 1920;
+    sinkScreenInfo.sinkShowHeight = 1080;
+    sinkScreenInfo.sinkPhyWidth = 1920;
+    sinkScreenInfo.sinkPhyHeight = 1080;
+    sinkScreenInfo.sinkWinShowX = 100;
+    sinkScreenInfo.sinkWinShowY = 50;
+    sinkScreenInfo.sinkProjShowWidth = 960;
+    sinkScreenInfo.sinkProjShowHeight = 540;
+    sinkScreenInfo.srcScreenInfo.devId = "source_dev_for_fuzz";
+    sinkScreenInfo.srcScreenInfo.uuid = STABLE_UUID;
+    sinkScreenInfo.srcScreenInfo.sessionId = 1;
+    sinkScreenInfo.srcScreenInfo.sourcePhyWidth = 960;
+    sinkScreenInfo.srcScreenInfo.sourcePhyHeight = 540;
+    return sinkScreenInfo;
+}
+
+SinkScreenInfo BuildInvalidSinkScreenInfo()
+{
+    SinkScreenInfo sinkScreenInfo;
+    sinkScreenInfo.sinkShowWidth = 0;
+    sinkScreenInfo.sinkShowHeight = 0;
+    sinkScreenInfo.sinkPhyWidth = 0;
+    sinkScreenInfo.sinkPhyHeight = 0;
+    sinkScreenInfo.sinkProjShowWidth = 0;
+    sinkScreenInfo.sinkProjShowHeight = 0;
+    return sinkScreenInfo;
+}
 }
 
 void SinkScreenInfoFuzzTest(FuzzedDataProvider &fdp)
 {
+    std::string stableKey = DInputContext::GetInstance().GetScreenInfoKey(STABLE_DEVICE_ID, 1);
+    DInputContext::GetInstance().UpdateSinkScreenInfo(stableKey, BuildValidSinkScreenInfo());
+    DInputContext::GetInstance().GetSinkScreenInfo(stableKey);
+    DInputContext::GetInstance().UpdateSinkScreenInfo(stableKey, BuildValidSinkScreenInfo());
+    DInputContext::GetInstance().UpdateSinkScreenInfo(stableKey, BuildInvalidSinkScreenInfo());
+    DInputContext::GetInstance().GetAllSinkScreenInfo();
+
     std::string devId = fdp.ConsumeRandomLengthString();
     uint64_t sourceWinId = fdp.ConsumeIntegral<uint64_t>();
     std::string screenInfoKey = DInputContext::GetInstance().GetScreenInfoKey(devId, sourceWinId);
@@ -80,6 +121,16 @@ void SinkScreenInfoFuzzTest(FuzzedDataProvider &fdp)
 
 void SrcScreenInfoFuzzTest(FuzzedDataProvider &fdp)
 {
+    std::string stableKey = DInputContext::GetInstance().GetScreenInfoKey(STABLE_DEVICE_ID, 2);
+    SrcScreenInfo stableSrcScreenInfo;
+    stableSrcScreenInfo.devId = STABLE_DEVICE_ID;
+    stableSrcScreenInfo.uuid = STABLE_UUID;
+    stableSrcScreenInfo.sessionId = 1;
+    stableSrcScreenInfo.sourceWinId = 2;
+    DInputContext::GetInstance().UpdateSrcScreenInfo(stableKey, stableSrcScreenInfo);
+    DInputContext::GetInstance().GetSrcScreenInfo(stableKey);
+    DInputContext::GetInstance().UpdateSrcScreenInfo(stableKey, stableSrcScreenInfo);
+
     std::string devId = fdp.ConsumeRandomLengthString();
     uint64_t sourceWinId = fdp.ConsumeIntegral<uint64_t>();
     std::string screenInfoKey = DInputContext::GetInstance().GetScreenInfoKey(devId, sourceWinId);
@@ -91,6 +142,30 @@ void SrcScreenInfoFuzzTest(FuzzedDataProvider &fdp)
     DInputContext::GetInstance().UpdateSrcScreenInfo(screenInfoKey, srcScreenInfo);
     DInputContext::GetInstance().CleanExceptionalInfo(srcScreenInfo);
     DInputContext::GetInstance().RemoveSrcScreenInfo(screenInfoKey);
+}
+
+void CleanExceptionalInfoFuzzTest(FuzzedDataProvider &fdp)
+{
+    std::string firstKey = DInputContext::GetInstance().GetScreenInfoKey("sink_device_one", 10);
+    std::string secondKey = DInputContext::GetInstance().GetScreenInfoKey("sink_device_two", 20);
+    DInputContext::GetInstance().GetSinkScreenInfo(firstKey);
+    DInputContext::GetInstance().GetSinkScreenInfo(secondKey);
+
+    SinkScreenInfo firstSinkInfo = BuildValidSinkScreenInfo();
+    firstSinkInfo.srcScreenInfo.uuid = STABLE_UUID;
+    firstSinkInfo.srcScreenInfo.sessionId = 1;
+    SinkScreenInfo secondSinkInfo = BuildValidSinkScreenInfo();
+    secondSinkInfo.srcScreenInfo.uuid = fdp.ConsumeBool() ? STABLE_UUID : "other_uuid_for_fuzz";
+    secondSinkInfo.srcScreenInfo.sessionId = 2;
+    DInputContext::GetInstance().UpdateSinkScreenInfo(firstKey, firstSinkInfo);
+    DInputContext::GetInstance().UpdateSinkScreenInfo(secondKey, secondSinkInfo);
+
+    SrcScreenInfo srcScreenInfo;
+    srcScreenInfo.uuid = STABLE_UUID;
+    srcScreenInfo.sessionId = 3;
+    DInputContext::GetInstance().CleanExceptionalInfo(srcScreenInfo);
+    DInputContext::GetInstance().RemoveSinkScreenInfo(firstKey);
+    DInputContext::GetInstance().RemoveSinkScreenInfo(secondKey);
 }
 
 void LocalTouchScreenInfoFuzzTest(FuzzedDataProvider &fdp)
@@ -128,6 +203,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     FuzzedDataProvider fdp(data, size);
     OHOS::DistributedHardware::DistributedInput::SinkScreenInfoFuzzTest(fdp);
     OHOS::DistributedHardware::DistributedInput::SrcScreenInfoFuzzTest(fdp);
+    OHOS::DistributedHardware::DistributedInput::CleanExceptionalInfoFuzzTest(fdp);
     OHOS::DistributedHardware::DistributedInput::LocalTouchScreenInfoFuzzTest(fdp);
     OHOS::DistributedHardware::DistributedInput::RemoteObjectFuzzTest(fdp);
     return 0;
