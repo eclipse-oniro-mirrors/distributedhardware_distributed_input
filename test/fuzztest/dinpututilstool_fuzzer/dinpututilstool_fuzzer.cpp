@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2021-2024 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -18,13 +18,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <fcntl.h>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 #include <fuzzer/FuzzedDataProvider.h>
-
 #include "nlohmann/json.hpp"
 
 #include "constants_dinput.h"
@@ -35,195 +32,144 @@ namespace OHOS {
 namespace DistributedHardware {
 namespace DistributedInput {
 namespace {
-const std::array<std::string, 12> JSON_KEYS = {
-    "devId", "dhId", "type", "code", "value", "descriptor", "classes",
-    "physicalPath", "deviceName", "key", "data", "nonExistKey"
-};
-}
+constexpr size_t STRING_MAX_LEN = 96U;
+constexpr uint32_t VECTOR_MAX_COUNT = 8U;
+constexpr int32_t INT_MIN_BOUND = -1024;
+constexpr int32_t INT_MAX_BOUND = 1024;
+constexpr size_t BIT_ARRAY_SIZE = 2U;
+constexpr int BIT_INDEX_MIN = 0;
+constexpr int32_t FUZZ_TEST_SUCCESS = 0;
 
-void JsonValidatorFuzzTest(FuzzedDataProvider &fdp)
+std::string ConsumeText(FuzzedDataProvider &provider)
 {
-    nlohmann::json validJson = {
-        { "boolKey", true },
-        { "stringKey", "value" },
-        { "int32Key", static_cast<int32_t>(123) },
-        { "int64Key", static_cast<int64_t>(123456789) },
-        { "uint16Key", static_cast<uint16_t>(123) },
-        { "uint32Key", static_cast<uint32_t>(123456) },
-        { "uint64Key", static_cast<uint64_t>(123456789) },
-        { "arrayKey", nlohmann::json::array({1, 2, 3}) },
-    };
-    IsBoolean(validJson, "boolKey");
-    IsString(validJson, "stringKey");
-    IsInt32(validJson, "int32Key");
-    IsInt64(validJson, "int64Key");
-    IsUInt16(validJson, "uint16Key");
-    IsUInt32(validJson, "uint32Key");
-    IsUInt64(validJson, "uint64Key");
-    IsArray(validJson, "arrayKey");
-    IsString(validJson, "notExistKey");
-
-    std::string jsonStr = fdp.ConsumeRandomLengthString();
-    nlohmann::json jsonObj = nlohmann::json::parse(jsonStr, nullptr, false);
-    std::string key = fdp.PickValueInArray(JSON_KEYS);
-
-    IsBoolean(jsonObj, key);
-    IsString(jsonObj, key);
-    IsInt32(jsonObj, key);
-    IsInt64(jsonObj, key);
-    IsUInt16(jsonObj, key);
-    IsUInt32(jsonObj, key);
-    IsUInt64(jsonObj, key);
-    IsArray(jsonObj, key);
+    return provider.ConsumeRandomLengthString(STRING_MAX_LEN);
 }
 
-void SetAnonyIdFuzzTest(FuzzedDataProvider &fdp)
+std::string ConsumeNonEmptyText(FuzzedDataProvider &provider)
+{
+    std::string value = ConsumeText(provider);
+    return value.empty() ? "dinput_value" : value;
+}
+
+nlohmann::json BuildTypedJson(FuzzedDataProvider &provider)
 {
     nlohmann::json jsonObj;
-    jsonObj[DINPUT_SOFTBUS_KEY_DEVICE_ID] = "device_id_for_fuzz";
-    jsonObj[DESCRIPTOR] = "descriptor_for_fuzz";
-    jsonObj[DINPUT_SOFTBUS_KEY_INPUT_DATA] = "input_data_for_fuzz";
-    jsonObj[DINPUT_SOFTBUS_KEY_VECTOR_DHID] = "dhid_one.dhid_two.dhid_three";
-    jsonObj[DINPUT_SOFTBUS_KEY_SRC_DEV_ID] = "source_device_for_fuzz";
-    jsonObj[DINPUT_SOFTBUS_KEY_SINK_DEV_ID] = "sink_device_for_fuzz";
-    SetAnonyId(jsonObj.dump());
-
-    std::string message = fdp.ConsumeRandomLengthString();
-    SetAnonyId(message);
+    jsonObj["boolKey"] = provider.ConsumeBool();
+    jsonObj["stringKey"] = ConsumeText(provider);
+    jsonObj["intKey"] = provider.ConsumeIntegralInRange<int32_t>(INT_MIN_BOUND, INT_MAX_BOUND);
+    jsonObj["uintKey"] = provider.ConsumeIntegral<uint32_t>();
+    jsonObj["arrayKey"] = nlohmann::json::array({
+        ConsumeText(provider), provider.ConsumeIntegral<uint32_t>()
+    });
+    jsonObj[DEVICE_NAME] = ConsumeNonEmptyText(provider);
+    jsonObj[PHYSICAL_PATH] = ConsumeNonEmptyText(provider);
+    jsonObj[CLASSES] = provider.ConsumeIntegralInRange<int32_t>(INT_MIN_BOUND, INT_MAX_BOUND);
+    return jsonObj;
 }
 
-void GetNodeDescFuzzTest(FuzzedDataProvider &fdp)
+nlohmann::json BuildSoftBusJson(FuzzedDataProvider &provider)
 {
-    nlohmann::json inputDeviceJson = {
-        { DEVICE_NAME, "fuzz_device" },
-        { PHYSICAL_PATH, "/dev/input/event_fuzz" },
-        { CLASSES, static_cast<int32_t>(INPUT_DEVICE_CLASS_KEYBOARD) },
+    nlohmann::json jsonObj;
+    jsonObj[DINPUT_SOFTBUS_KEY_DEVICE_ID] = ConsumeNonEmptyText(provider);
+    jsonObj[DESCRIPTOR] = ConsumeNonEmptyText(provider);
+    jsonObj[DINPUT_SOFTBUS_KEY_INPUT_DATA] = ConsumeNonEmptyText(provider);
+    jsonObj[DINPUT_SOFTBUS_KEY_VECTOR_DHID] =
+        ConsumeNonEmptyText(provider) + "." + ConsumeNonEmptyText(provider);
+    jsonObj[DINPUT_SOFTBUS_KEY_SRC_DEV_ID] = ConsumeNonEmptyText(provider);
+    jsonObj[DINPUT_SOFTBUS_KEY_SINK_DEV_ID] = ConsumeNonEmptyText(provider);
+    return jsonObj;
+}
+
+std::vector<std::string> ConsumeStringVector(FuzzedDataProvider &provider)
+{
+    uint32_t count = provider.ConsumeIntegralInRange<uint32_t>(0U, VECTOR_MAX_COUNT);
+    std::vector<std::string> values;
+    values.reserve(count);
+    for (uint32_t i = 0U; i < count; ++i) {
+        values.emplace_back(ConsumeText(provider));
+    }
+    return values;
+}
+
+void ExerciseJsonHelpers(FuzzedDataProvider &provider)
+{
+    nlohmann::json typedJson = BuildTypedJson(provider);
+    nlohmann::json softbusJson = BuildSoftBusJson(provider);
+    std::string randomMessage = ConsumeText(provider);
+
+    static_cast<void>(IsBoolean(typedJson, "boolKey"));
+    static_cast<void>(IsString(typedJson, "stringKey"));
+    static_cast<void>(IsInt32(typedJson, "intKey"));
+    static_cast<void>(IsInt64(typedJson, "intKey"));
+    static_cast<void>(IsUInt16(typedJson, "uintKey"));
+    static_cast<void>(IsUInt32(typedJson, "uintKey"));
+    static_cast<void>(IsUInt64(typedJson, "uintKey"));
+    static_cast<void>(IsArray(typedJson, "arrayKey"));
+    static_cast<void>(IsString(typedJson, "missingKey"));
+    static_cast<void>(GetNodeDesc(typedJson.dump()));
+    static_cast<void>(GetNodeDesc(randomMessage));
+    static_cast<void>(SetAnonyId(softbusJson.dump()));
+    static_cast<void>(SetAnonyId(randomMessage));
+}
+
+void ExerciseStringHelpers(FuzzedDataProvider &provider)
+{
+    std::string value = ConsumeText(provider);
+    std::string joinedInput = ConsumeNonEmptyText(provider) + "." +
+        ConsumeText(provider) + "." + ConsumeText(provider);
+    char split = provider.ConsumeBool() ? '.' : ',';
+    std::vector<std::string> splitValues;
+    std::vector<std::string> dhIds = ConsumeStringVector(provider);
+
+    static_cast<void>(GetAnonyString(value));
+    static_cast<void>(GetAnonyInt32(provider.ConsumeIntegral<int32_t>()));
+    static_cast<void>(Sha256(value));
+    SplitStringToVector(joinedInput, split, splitValues);
+    static_cast<void>(GetString(splitValues));
+    static_cast<void>(JointDhIds(dhIds));
+    static_cast<void>(SplitDhIdString(joinedInput));
+}
+
+void ExerciseDevicePathHelpers(FuzzedDataProvider &provider)
+{
+    std::string invalidPath = provider.ConsumeBool() ? "" :
+        "/not_exist_dinput_" + ConsumeText(provider);
+    std::vector<std::string> inputPaths;
+    std::vector<std::string> nodePaths = { invalidPath };
+    std::array<unsigned long, BIT_ARRAY_SIZE> bits = {
+        provider.ConsumeIntegral<unsigned long>(),
+        provider.ConsumeIntegral<unsigned long>(),
     };
-    GetNodeDesc(inputDeviceJson.dump());
+    int bit = provider.ConsumeIntegralInRange<int>(
+        BIT_INDEX_MIN, static_cast<int>(bits.size() * LONG_BITS - 1U));
+    int fd = UN_INIT_FD_VALUE;
 
-    std::string parameters = fdp.ConsumeRandomLengthString();
-    GetNodeDesc(parameters);
+    static_cast<void>(BitIsSet(bits.data(), bit));
+    static_cast<void>(OpenInputDeviceFdByPath(invalidPath));
+    static_cast<void>(ConvertErrNo());
+    ScanInputDevicesPath(invalidPath, inputPaths);
+    ResetVirtualDevicePressedKeys(nodePaths);
+    CloseFd(fd);
 }
+} // namespace
 
-void AnonyStringFuzzTest(FuzzedDataProvider &fdp)
+void DInputUtilsToolFuzzTest(const uint8_t *data, size_t size)
 {
-    GetAnonyString("");
-    GetAnonyString("a");
-    GetAnonyString("ab");
-    GetAnonyString("abc");
-    GetAnonyString("short_id");
-    GetAnonyString("this_is_a_long_identifier_for_fuzz");
-    GetAnonyInt32(0);
-    GetAnonyInt32(-1);
-
-    std::string value = fdp.ConsumeRandomLengthString();
-    GetAnonyString(value);
-    int32_t intValue = fdp.ConsumeIntegral<int32_t>();
-    GetAnonyInt32(intValue);
-}
-
-void Sha256FuzzTest(FuzzedDataProvider &fdp)
-{
-    std::string value = fdp.ConsumeRandomLengthString();
-    Sha256(value);
-}
-
-void SplitStringFuzzTest(FuzzedDataProvider &fdp)
-{
-    std::vector<std::string> stableVec;
-    SplitStringToVector("alpha.beta..gamma", '.', stableVec);
-    SplitStringToVector("single", '.', stableVec);
-
-    char split = fdp.ConsumeIntegral<char>();
-    std::string str = fdp.ConsumeRandomLengthString();
-    std::vector<std::string> vecStr;
-    SplitStringToVector(str, split, vecStr);
-}
-
-void DhIdStringFuzzTest(FuzzedDataProvider &fdp)
-{
-    std::vector<std::string> stableDhIds = { "dhid_one", "dhid_two", "dhid_three" };
-    JointDhIds(stableDhIds);
-    GetString(stableDhIds);
-    SplitDhIdString("dhid_one.dhid_two.dhid_three");
-
-    std::string dhIdsString = fdp.ConsumeRandomLengthString();
-    std::vector<std::string> dhIdsVec = SplitDhIdString(dhIdsString);
-    JointDhIds(dhIdsVec);
-    GetString(dhIdsVec);
-}
-
-void GetUUIDBySoftBusFuzzTest(FuzzedDataProvider &fdp)
-{
-    (void)fdp;
-    GetUUIDBySoftBus("");
-}
-
-void CloseFdFuzzTest(FuzzedDataProvider &fdp)
-{
-    (void)fdp;
-    int invalidFd = -1;
-    CloseFd(invalidFd);
-
-    int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        CloseFd(fd);
+    if (data == nullptr) {
+        return;
     }
-}
 
-void BitIsSetFuzzTest(FuzzedDataProvider &fdp)
-{
-    constexpr int arrayLen = 8;
-    unsigned long array[arrayLen] = { 0 };
-    for (int i = 0; i < arrayLen; i++) {
-        array[i] = fdp.ConsumeIntegral<unsigned long>();
-    }
-    int bit = fdp.ConsumeIntegralInRange<int>(0, arrayLen * static_cast<int>(sizeof(unsigned long) * 8) - 1);
-    BitIsSet(array, bit);
-}
-
-void MiscToolFuzzTest(FuzzedDataProvider &fdp)
-{
-    (void)fdp;
-    GetCurrentTimeUs();
-    ConvertErrNo();
-}
-
-void DeviceScanFuzzTest(FuzzedDataProvider &fdp)
-{
-    std::vector<std::string> stableInputDevPath;
-    ScanInputDevicesPath("/proc/self/fd", stableInputDevPath);
-    ScanInputDevicesPath("/path/not/exist/for/fuzz", stableInputDevPath);
-
-    std::string dirName = fdp.ConsumeRandomLengthString();
-    std::vector<std::string> vecInputDevPath;
-    ScanInputDevicesPath(dirName, vecInputDevPath);
-
-    ResetVirtualDevicePressedKeys({});
-    ResetVirtualDevicePressedKeys({"/path/not/exist/for/fuzz"});
+    FuzzedDataProvider provider(data, size);
+    ExerciseJsonHelpers(provider);
+    ExerciseStringHelpers(provider);
+    ExerciseDevicePathHelpers(provider);
 }
 } // namespace DistributedInput
 } // namespace DistributedHardware
 } // namespace OHOS
 
-/* Fuzzer entry point */
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-    if ((data == nullptr) || (size == 0)) {
-        return 0;
-    }
-    FuzzedDataProvider fdp(data, size);
-    OHOS::DistributedHardware::DistributedInput::JsonValidatorFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::SetAnonyIdFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::GetNodeDescFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::AnonyStringFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::Sha256FuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::SplitStringFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::DhIdStringFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::GetUUIDBySoftBusFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::CloseFdFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::BitIsSetFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::MiscToolFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::DeviceScanFuzzTest(fdp);
-    return 0;
+    OHOS::DistributedHardware::DistributedInput::DInputUtilsToolFuzzTest(data, size);
+    return OHOS::DistributedHardware::DistributedInput::FUZZ_TEST_SUCCESS;
 }

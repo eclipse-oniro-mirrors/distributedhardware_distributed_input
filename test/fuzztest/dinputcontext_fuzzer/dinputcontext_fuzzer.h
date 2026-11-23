@@ -16,6 +16,6 @@
 #ifndef DINPUTCONTEXT_FUZZER_H
 #define DINPUTCONTEXT_FUZZER_H
 
-#define FUZZ_PROJECT_NAME "dinputcontext_fuzzer"
+constexpr char FUZZ_PROJECT_NAME[] = "dinputcontext_fuzzer";
 
 #endif // DINPUTCONTEXT_FUZZER_H

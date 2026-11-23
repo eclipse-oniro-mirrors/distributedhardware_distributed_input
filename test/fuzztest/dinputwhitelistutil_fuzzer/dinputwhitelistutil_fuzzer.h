@@ -16,6 +16,6 @@
 #ifndef DINPUTWHITELISTUTIL_FUZZER_H
 #define DINPUTWHITELISTUTIL_FUZZER_H
 
-#define FUZZ_PROJECT_NAME "dinputwhitelistutil_fuzzer"
+constexpr char FUZZ_PROJECT_NAME[] = "dinputwhitelistutil_fuzzer";
 
 #endif // DINPUTWHITELISTUTIL_FUZZER_H

@@ -1,4 +1,4 @@
-# Copyright (c) 2025 Huawei Device Co., Ltd.
+# Copyright (c) 2021-2025 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -11,30 +11,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-#####################hydra-fuzz###################
 import("//build/config/features.gni")
 import("//build/test.gni")
 import(
     "//foundation/distributedhardware/distributed_input/distributedinput.gni")
 
-##############################fuzztest##########################################
-ohos_fuzztest("DinputSinkStateFuzzTest") {
+ohos_fuzztest("DInputSinkStateFuzzTest") {
   module_out_path = fuzz_test_path
 
-  fuzz_config_file =
-      "${distributedinput_path}/test/fuzztest/dinputsinkstate_fuzzer"
+  fuzz_config_file = "${distributedinput_path}/test/fuzztest/dinputsinkstate_fuzzer"
 
   include_dirs = [
-    "${common_path}/include",
-    "${service_common}/include",
-    "${utils_path}/include",
-    "${dfx_utils_path}/include",
-    "${frameworks_path}/include",
     "${services_state_path}/include",
-    "${services_sink_path}/inputcollector/include",
-    "${services_sink_path}/transport/include",
-    "${distributedinput_path}/inputdevicehandler/include",
-    "${services_source_path}/inputinject/include",
+    "${common_path}/include",
+    "${utils_path}/include",
+    "${service_common}/include",
   ]
 
   cflags = [
@@ -51,28 +42,20 @@ ohos_fuzztest("DinputSinkStateFuzzTest") {
   external_deps = [
     "c_utils:utils",
     "distributed_hardware_fwk:distributedhardwareutils",
-    "distributed_hardware_fwk:libdhfwk_sdk",
-    "dsoftbus:softbus_client",
-    "eventhandler:libeventhandler",
     "hilog:libhilog",
-    "ipc:ipc_core",
     "json:nlohmann_json_static",
     "libevdev:libevdev",
-    "samgr:samgr_proxy",
   ]
 
   defines = [
     "HI_LOG_ENABLE",
-    "DH_LOG_TAG=\"DinputSinkStateFuzzTest\"",
+    "DH_LOG_TAG=\"DInputSinkStateFuzzTest\"",
     "LOG_DOMAIN=0xD004120",
-    "private=public",
   ]
 }
 
-###############################################################################
 group("fuzztest") {
   testonly = true
 
-  deps = [ ":DinputSinkStateFuzzTest" ]
+  deps = [ ":DInputSinkStateFuzzTest" ]
 }
-###############################################################################

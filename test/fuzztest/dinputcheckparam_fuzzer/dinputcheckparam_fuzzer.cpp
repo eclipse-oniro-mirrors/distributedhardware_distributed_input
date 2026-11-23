@@ -46,8 +46,8 @@ class FuzzPrepareCallbackStub final : public PrepareDInputCallbackStub {
 public:
     void OnResult(const std::string &devId, const int32_t &status) override
     {
-        (void)devId;
-        (void)status;
+        static_cast<void>(devId);
+        static_cast<void>(status);
     }
 };
 
@@ -56,10 +56,10 @@ public:
     int32_t OnRegisterResult(const std::string &networkId, const std::string &dhId, int32_t status,
         const std::string &data) override
     {
-        (void)networkId;
-        (void)dhId;
-        (void)status;
-        (void)data;
+        static_cast<void>(networkId);
+        static_cast<void>(dhId);
+        static_cast<void>(status);
+        static_cast<void>(data);
         return 0;
     }
 };
@@ -69,10 +69,10 @@ public:
     int32_t OnUnregisterResult(const std::string &networkId, const std::string &dhId, int32_t status,
         const std::string &data) override
     {
-        (void)networkId;
-        (void)dhId;
-        (void)status;
-        (void)data;
+        static_cast<void>(networkId);
+        static_cast<void>(dhId);
+        static_cast<void>(status);
+        static_cast<void>(data);
         return 0;
     }
 };

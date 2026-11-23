@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2021-2024 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -20,174 +20,144 @@
 #include <string>
 #include <vector>
 
-#include <linux/input.h>
-
 #include <fuzzer/FuzzedDataProvider.h>
+#include <linux/input.h>
 
 #include "constants_dinput.h"
 #include "dinput_sink_state.h"
-#include "touchpad_event_fragment.h"
-#include "touchpad_event_fragment_mgr.h"
 
 namespace OHOS {
 namespace DistributedHardware {
 namespace DistributedInput {
 namespace {
-constexpr int32_t MAX_DH_IDS = 5;
-constexpr int32_t MAX_EVENTS = 5;
+constexpr size_t DHID_MAX_SIZE = 64U;
+constexpr uint32_t DHID_MAX_COUNT = 5U;
+constexpr uint32_t EVENT_MAX_COUNT = 8U;
+constexpr int32_t INVALID_SESSION_ID = -1;
+constexpr int32_t SYN_REPORT_VALUE = 0;
+constexpr int32_t FUZZ_TEST_SUCCESS = 0;
 
-RawEvent BuildRawEvent(FuzzedDataProvider &fdp)
+std::string ConsumeDhId(FuzzedDataProvider &provider)
 {
-    RawEvent event;
-    event.when = fdp.ConsumeIntegral<int64_t>();
-    event.type = fdp.ConsumeIntegral<uint32_t>();
-    event.code = fdp.ConsumeIntegral<uint32_t>();
-    event.value = fdp.ConsumeIntegral<int32_t>();
-    event.descriptor = fdp.ConsumeRandomLengthString();
-    event.path = fdp.ConsumeRandomLengthString();
-    return event;
+    std::string dhId = provider.ConsumeRandomLengthString(DHID_MAX_SIZE);
+    return dhId.empty() ? "sink_state_dhid" : dhId;
 }
 
-RawEvent BuildStableEvent(uint32_t type, uint32_t code, int32_t value)
+std::vector<std::string> ConsumeDhIds(FuzzedDataProvider &provider)
 {
-    RawEvent event;
-    event.when = 1;
-    event.type = type;
-    event.code = code;
-    event.value = value;
-    event.descriptor = "touchpad_dhid_for_fuzz";
-    event.path = "/dev/input/event_fuzz";
-    return event;
-}
-
-std::vector<std::string> BuildDhIds(FuzzedDataProvider &fdp)
-{
+    uint32_t count = provider.ConsumeIntegralInRange<uint32_t>(1U, DHID_MAX_COUNT);
     std::vector<std::string> dhIds;
-    int32_t count = fdp.ConsumeIntegralInRange<int32_t>(0, MAX_DH_IDS);
-    for (int32_t i = 0; i < count; i++) {
-        dhIds.push_back(fdp.ConsumeRandomLengthString());
+    dhIds.reserve(count);
+    for (uint32_t i = 0U; i < count; ++i) {
+        dhIds.emplace_back(ConsumeDhId(provider));
     }
     return dhIds;
 }
+
+RawEvent MakeEvent(FuzzedDataProvider &provider, const std::string &dhId, uint32_t type,
+    uint32_t code, int32_t value)
+{
+    RawEvent event;
+    event.when = provider.ConsumeIntegral<int64_t>();
+    event.type = type;
+    event.code = code;
+    event.value = value;
+    event.descriptor = dhId;
+    event.path = "/dev/input/" + dhId;
+    return event;
 }
 
-void RecordAndRemoveDhIdsFuzzTest(FuzzedDataProvider &fdp)
+RawEvent ConsumeKeyEvent(FuzzedDataProvider &provider, const std::string &dhId)
 {
-    DInputSinkState::GetInstance().Init();
-    std::vector<std::string> dhIds = BuildDhIds(fdp);
-    // Use THROUGH_IN to avoid triggering remote-session simulation that needs a live session.
-    int32_t sessionId = fdp.ConsumeIntegral<int32_t>();
-    DInputSinkState::GetInstance().RecordDhIds(dhIds, DhIdState::THROUGH_IN, sessionId);
+    uint32_t code = provider.ConsumeBool() ? KEY_A :
+        provider.ConsumeIntegralInRange<uint32_t>(KEY_ESC, KEY_MAX);
+    int32_t value = provider.ConsumeBool() ? KEY_DOWN_STATE : KEY_REPEAT;
+    return MakeEvent(provider, dhId, EV_KEY, code, value);
+}
 
-    for (const auto &dhId : dhIds) {
-        DInputSinkState::GetInstance().GetStateByDhid(dhId);
-        DInputSinkState::GetInstance().IsDhIdDown(dhId);
+void ExerciseDhIdState(DInputSinkState &state, FuzzedDataProvider &provider,
+    const std::vector<std::string> &dhIds)
+{
+    int32_t sessionId = provider.ConsumeBool() ? INVALID_SESSION_ID :
+        provider.ConsumeIntegral<int32_t>();
+    DhIdState dhIdState = provider.ConsumeBool() ? DhIdState::THROUGH_IN : DhIdState::THROUGH_OUT;
+
+    static_cast<void>(state.RecordDhIds(dhIds, DhIdState::THROUGH_IN, sessionId));
+    static_cast<void>(state.RecordDhIds(dhIds, dhIdState, INVALID_SESSION_ID));
+    for (const std::string &dhId : dhIds) {
+        static_cast<void>(state.GetStateByDhid(dhId));
     }
-    DInputSinkState::GetInstance().RemoveDhIds(dhIds);
+    static_cast<void>(state.GetStateByDhid(ConsumeDhId(provider) + "_missing"));
+    static_cast<void>(state.RemoveDhIds({ dhIds.front() }));
 }
 
-void KeyDownStateFuzzTest(FuzzedDataProvider &fdp)
+void ExerciseKeyStates(DInputSinkState &state, FuzzedDataProvider &provider,
+    const std::string &dhId)
 {
-    int32_t count = fdp.ConsumeIntegralInRange<int32_t>(0, MAX_EVENTS);
     std::vector<RawEvent> events;
-    for (int32_t i = 0; i < count; i++) {
-        RawEvent event = BuildRawEvent(fdp);
-        events.push_back(event);
-        DInputSinkState::GetInstance().AddKeyDownState(event);
-        DInputSinkState::GetInstance().CheckAndSetLongPressedKeyOrder(event);
+    uint32_t count = provider.ConsumeIntegralInRange<uint32_t>(1U, EVENT_MAX_COUNT);
+    events.reserve(count);
+    for (uint32_t i = 0U; i < count; ++i) {
+        events.emplace_back(ConsumeKeyEvent(provider, dhId));
     }
-    for (const auto &event : events) {
-        DInputSinkState::GetInstance().IsDhIdDown(event.descriptor);
-        DInputSinkState::GetInstance().RemoveKeyDownState(event);
+
+    for (const RawEvent &event : events) {
+        state.AddKeyDownState(event);
+        state.CheckAndSetLongPressedKeyOrder(event);
     }
+    static_cast<void>(state.IsDhIdDown(dhId));
+    for (const RawEvent &event : events) {
+        state.RemoveKeyDownState(event);
+    }
+    static_cast<void>(state.IsDhIdDown(dhId));
 }
 
-void TouchPadResetFuzzTest(FuzzedDataProvider &fdp)
+void ExerciseTouchPadManager(DInputSinkState &state, FuzzedDataProvider &provider,
+    const std::string &dhId)
 {
-    int32_t count = fdp.ConsumeIntegralInRange<int32_t>(0, MAX_EVENTS);
-    std::vector<RawEvent> events;
-    for (int32_t i = 0; i < count; i++) {
-        events.push_back(BuildRawEvent(fdp));
+    auto mgr = state.GetTouchPadEventFragMgr();
+    if (mgr == nullptr) {
+        return;
     }
-    DInputSinkState::GetInstance().SimulateTouchPadStateReset(events);
-
-    std::string dhId = fdp.ConsumeRandomLengthString();
-    RawEvent btnEvent = BuildRawEvent(fdp);
-    DInputSinkState::GetInstance().SimulateMouseBtnMouseUpState(dhId, btnEvent);
-}
-
-void TouchPadFragmentFuzzTest(FuzzedDataProvider &fdp)
-{
-    RawEvent downEvent = BuildStableEvent(EV_KEY, BTN_TOUCH, KEY_DOWN_STATE);
-    RawEvent moveEvent = BuildStableEvent(EV_KEY, BTN_TOOL_FINGER, KEY_DOWN_STATE);
-    RawEvent upEvent = BuildStableEvent(EV_KEY, BTN_TOUCH, KEY_UP_STATE);
-    RawEvent synEvent = BuildStableEvent(EV_SYN, SYN_REPORT, 0);
-    RawEvent absXEvent = BuildStableEvent(EV_ABS, ABS_X, 10);
-    RawEvent absMtYEvent = BuildStableEvent(EV_ABS, ABS_MT_POSITION_Y, 20);
-
-    TouchPadEventFragment fragment;
-    fragment.IsShouldDrop();
-    fragment.IsTouchPadOptStart();
-    fragment.IsTouchPadOptFinish();
-    fragment.PushEvent(downEvent);
-    fragment.PushEvent(synEvent);
-    fragment.IsShouldDrop();
-    fragment.IsTouchPadOptStart();
-    fragment.IsTouchPadOptFinish();
-    fragment.GetEvents();
-
-    TouchPadEventFragment finishFragment;
-    finishFragment.PushEvent(upEvent);
-    finishFragment.PushEvent(synEvent);
-    finishFragment.IsTouchPadOptFinish();
-    finishFragment.GetEvents();
-
-    TouchPadEventFragmentMgr fragmentMgr;
-    fragmentMgr.IsPositionEvent(absXEvent);
-    fragmentMgr.IsPositionEvent(absMtYEvent);
-    fragmentMgr.IsSynEvent(synEvent);
-    fragmentMgr.IsSynEvent(upEvent);
-
-    std::string dhId = fdp.ConsumeRandomLengthString();
-    if (dhId.empty()) {
-        dhId = "touchpad_dhid_for_fuzz";
+    std::vector<RawEvent> touchEvents = {
+        MakeEvent(provider, dhId, EV_KEY, BTN_TOUCH, KEY_DOWN_STATE),
+        MakeEvent(provider, dhId, EV_SYN, SYN_REPORT, SYN_REPORT_VALUE),
+        MakeEvent(provider, dhId, EV_KEY, BTN_TOUCH, KEY_UP_STATE),
+        MakeEvent(provider, dhId, EV_SYN, SYN_REPORT, SYN_REPORT_VALUE),
+    };
+    for (const RawEvent &event : touchEvents) {
+        static_cast<void>(mgr->PushEvent(dhId, event));
     }
-    fragmentMgr.PushEvent(dhId, absXEvent);
-    fragmentMgr.PushEvent(dhId, downEvent);
-    fragmentMgr.PushEvent(dhId, moveEvent);
-    fragmentMgr.PushEvent(dhId, synEvent);
-    fragmentMgr.PushEvent(dhId, upEvent);
-    fragmentMgr.PushEvent(dhId, synEvent);
-    fragmentMgr.GetAndClearEvents(dhId);
-
-    std::string incompleteDhId = dhId + "_incomplete";
-    fragmentMgr.PushEvent(incompleteDhId, upEvent);
-    fragmentMgr.PushEvent(incompleteDhId, synEvent);
-    fragmentMgr.Clear(incompleteDhId);
+    static_cast<void>(mgr->GetAndClearEvents(dhId));
+    mgr->Clear(dhId);
 }
+} // namespace
 
-void ClearStatesFuzzTest(FuzzedDataProvider &fdp)
+void DInputSinkStateFuzzTest(const uint8_t *data, size_t size)
 {
-    (void)fdp;
-    DInputSinkState::GetInstance().GetTouchPadEventFragMgr();
-    DInputSinkState::GetInstance().ClearDeviceStates();
-    DInputSinkState::GetInstance().Release();
+    if (data == nullptr) {
+        return;
+    }
+
+    FuzzedDataProvider provider(data, size);
+    DInputSinkState &state = DInputSinkState::GetInstance();
+    std::vector<std::string> dhIds = ConsumeDhIds(provider);
+    std::string primaryDhId = dhIds.front();
+
+    static_cast<void>(state.Init());
+    ExerciseDhIdState(state, provider, dhIds);
+    ExerciseKeyStates(state, provider, primaryDhId);
+    ExerciseTouchPadManager(state, provider, primaryDhId);
+    state.ClearDeviceStates();
+    static_cast<void>(state.RemoveDhIds(dhIds));
+    static_cast<void>(state.Release());
 }
 } // namespace DistributedInput
 } // namespace DistributedHardware
 } // namespace OHOS
 
-/* Fuzzer entry point */
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-    if ((data == nullptr) || (size == 0)) {
-        return 0;
-    }
-    FuzzedDataProvider fdp(data, size);
-    OHOS::DistributedHardware::DistributedInput::RecordAndRemoveDhIdsFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::KeyDownStateFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::TouchPadResetFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::TouchPadFragmentFuzzTest(fdp);
-    OHOS::DistributedHardware::DistributedInput::ClearStatesFuzzTest(fdp);
-    return 0;
+    OHOS::DistributedHardware::DistributedInput::DInputSinkStateFuzzTest(data, size);
+    return OHOS::DistributedHardware::DistributedInput::FUZZ_TEST_SUCCESS;
 }

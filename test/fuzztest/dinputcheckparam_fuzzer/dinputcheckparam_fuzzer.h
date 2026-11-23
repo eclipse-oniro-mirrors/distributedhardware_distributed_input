@@ -16,6 +16,6 @@
 #ifndef DINPUTCHECKPARAM_FUZZER_H
 #define DINPUTCHECKPARAM_FUZZER_H
 
-#define FUZZ_PROJECT_NAME "dinputcheckparam_fuzzer"
+constexpr char FUZZ_PROJECT_NAME[] = "dinputcheckparam_fuzzer";
 
 #endif // DINPUTCHECKPARAM_FUZZER_H

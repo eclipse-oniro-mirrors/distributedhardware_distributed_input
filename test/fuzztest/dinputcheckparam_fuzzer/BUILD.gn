@@ -25,6 +25,7 @@ ohos_fuzztest("DinputCheckParamFuzzTest") {
       "${distributedinput_path}/test/fuzztest/dinputcheckparam_fuzzer"
 
   include_dirs = [
+    "${distributedinput_path}/test/fuzztest/inputcheckparam_fuzzer",
     "${common_path}/include",
     "${service_common}/include",
     "${utils_path}/include",
